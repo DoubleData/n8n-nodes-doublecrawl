@@ -3,13 +3,13 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { DoubleCrawl } = require('../dist/nodes/DoubleCrawl/DoubleCrawl.node.js');
 
-function ctx(params, response, { continueOnFail = false } = {}) {
+function ctx(params, response, { continueOnFail = false, type = 'CUSTOM.doubleCrawl' } = {}) {
 	const calls = [];
 	return {
 		calls,
 		getInputData: () => [{ json: {} }],
 		getNodeParameter: (name, _i, fallback) => (name in params ? params[name] : fallback),
-		getNode: () => ({ name: 'DoubleCrawl', type: 'doubleCrawl', typeVersion: 1, parameters: {} }),
+		getNode: () => ({ name: 'DoubleCrawl', type, typeVersion: 1, parameters: {} }),
 		continueOnFail: () => continueOnFail,
 		helpers: {
 			async httpRequestWithAuthentication(cred, req) {
@@ -19,6 +19,13 @@ function ctx(params, response, { continueOnFail = false } = {}) {
 		},
 	};
 }
+
+const GET = { url: 'https://example.com/', method: 'GET', options: {} };
+const router = (statusCode, body, extra = {}) => ({
+	statusCode,
+	body,
+	headers: { 'x-dd-answered-by': 'double-router', 'x-dd-request-id': 'r1', ...extra },
+});
 
 const target = (statusCode, body, extra = {}) => ({
 	statusCode,
@@ -93,4 +100,34 @@ test('continueOnFail returns the error as an item', async () => {
 	);
 	const [[out]] = await new DoubleCrawl().execute.call(c);
 	assert.match(out.json.error, /402 credits_exhausted/);
+});
+
+test('tool mode returns router errors as items with a hint', async () => {
+	const c = ctx(GET, router(401, '{"code":"unauthorized","error":"unknown API key"}'), {
+		type: '@doublecrawl/n8n-nodes-doublecrawl.doubleCrawlTool',
+	});
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.match(out.json.error, /401 unauthorized/);
+	assert.match(out.json.hint, /API key/);
+});
+
+test('402 hint mentions top-up and passes Retry-After', async () => {
+	const c = ctx(GET, router(402, '{"code":"key_limit_reached","error":"cap"}', { 'retry-after': '3600' }), {
+		continueOnFail: true,
+	});
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.match(out.json.error, /402 key_limit_reached/);
+	assert.match(out.json.hint, /Top up at app\.doublecrawl\.com.*Retry-After: 3600/);
+});
+
+test('router 502 target_unreached is an outcome, not an error', async () => {
+	const c = ctx(GET, router(502, '{"code":"target_unreached","error":"no route reached the site"}'));
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.deepEqual(out.json, { status: 502, outcome: 'unreached', code: 'target_unreached', requestId: 'r1', body: '' });
+});
+
+test('non-object JSON from the router still gives a readable error', async () => {
+	const c = ctx(GET, router(500, 'null'), { continueOnFail: true });
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.match(out.json.error, /500 unknown_error: null/);
 });

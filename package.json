@@ -13,7 +13,7 @@
   ],
   "author": {
     "name": "DoubleData",
-    "email": "sales@doubledata.com"
+    "email": "contact@doublecrawl.com"
   },
   "repository": {
     "type": "git",
@@ -30,7 +30,8 @@
     "test": "n8n-node build && node --test test/*.test.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/tsconfig.tsbuildinfo"
   ],
   "n8n": {
     "n8nNodesApiVersion": 1,
@@ -43,7 +44,7 @@
     ]
   },
   "devDependencies": {
-    "@n8n/node-cli": "*",
+    "@n8n/node-cli": "^1.5.4",
     "eslint": "9.32.0",
     "prettier": "3.6.2",
     "release-it": "^21.1.0",

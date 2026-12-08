@@ -7,14 +7,17 @@ import type {
 	INodeTypeDescription,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { isToolType, NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 // Programmatic style: a non-2xx status from the target site is data, not an error, and the
 // outcome lives in response headers; only DoubleCrawl's own errors (x-dd-answered-by) must throw.
+// In AI tool mode errors are returned as items so the model can read them.
 
 const API_URL = 'https://api.doublecrawl.com/request';
 // DoubleCrawl spends up to 85 s per request; clients should wait 95 s.
 const TIMEOUT_MS = 95_000;
+// Router codes that describe the target's outcome rather than a failure of the call.
+const OUTCOME_CODES = new Set(['target_unreached', 'invalid_target_answer']);
 
 interface FetchOptions {
 	body?: string;
@@ -39,11 +42,14 @@ export class DoubleCrawl implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'DoubleCrawl',
 		name: 'doubleCrawl',
-		icon: { light: 'file:doublecrawl.svg', dark: 'file:doublecrawl.dark.svg' },
+		icon: 'file:doublecrawl.svg',
 		group: ['input'],
 		version: [1],
-		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
-		description: 'Fetch web pages through the DoubleCrawl router',
+		subtitle: '={{$parameter["url"]}}',
+		// The agent's tool description is built from the base node description at runtime
+		// (usableAsTool.replacements only reaches the nodes panel), so this text is written for the model.
+		description:
+			'Fetch a web page through DoubleCrawl and return its status, outcome and body. Use it when a plain fetch fails or is blocked.',
 		defaults: {
 			name: 'DoubleCrawl',
 		},
@@ -57,23 +63,16 @@ export class DoubleCrawl implements INodeType {
 			},
 		],
 		properties: [
-			{
-				displayName: 'Resource',
-				name: 'resource',
-				type: 'options',
-				noDataExpression: true,
-				options: [{ name: 'Page', value: 'page' }],
-				default: 'page',
-			},
+			// One operation without a Resource: the linter wants an action label, and with no
+			// resource n8n's tool description falls back to usableAsTool.replacements.description.
 			{
 				displayName: 'Operation',
 				name: 'operation',
 				type: 'options',
 				noDataExpression: true,
-				displayOptions: { show: { resource: ['page'] } },
 				options: [
 					{
-						name: 'Fetch',
+						name: 'Fetch Page',
 						value: 'fetch',
 						description: 'Fetch a web page and return its status, outcome and body',
 						action: 'Fetch a page',
@@ -88,7 +87,6 @@ export class DoubleCrawl implements INodeType {
 				required: true,
 				default: '',
 				placeholder: 'https://example.com/',
-				displayOptions: { show: { resource: ['page'], operation: ['fetch'] } },
 				description:
 					'The absolute http or https URL of the page or API endpoint to fetch, for example https://example.com/',
 			},
@@ -101,7 +99,6 @@ export class DoubleCrawl implements INodeType {
 					{ name: 'POST', value: 'POST' },
 				],
 				default: 'GET',
-				displayOptions: { show: { resource: ['page'], operation: ['fetch'] } },
 				description: 'HTTP method to send to the site. Use GET to read a page.',
 			},
 			{
@@ -110,7 +107,6 @@ export class DoubleCrawl implements INodeType {
 				type: 'collection',
 				placeholder: 'Add option',
 				default: {},
-				displayOptions: { show: { resource: ['page'], operation: ['fetch'] } },
 				options: [
 					{
 						displayName: 'Body',
@@ -232,22 +228,50 @@ export class DoubleCrawl implements INodeType {
 				const answeredBy = header(res, 'x-dd-answered-by');
 				if (answeredBy !== 'target') {
 					// DoubleCrawl's own error (JSON with code/error), or a proxy in between.
-					let parsed: JsonObject = {};
+					let parsed: unknown;
 					try {
-						parsed = JSON.parse(text) as JsonObject;
+						parsed = JSON.parse(text);
 					} catch {
-						parsed = { error: text.slice(0, 500) };
+						parsed = undefined;
 					}
-					const code = (parsed.code as string) ?? 'unknown_error';
-					const reason = (parsed.error as string) ?? `HTTP ${res.statusCode}`;
-					throw new NodeApiError(this.getNode(), parsed, {
+					const errorBody: JsonObject =
+						parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+							? (parsed as JsonObject)
+							: { error: text.slice(0, 500) };
+					const code = typeof errorBody.code === 'string' ? errorBody.code : 'unknown_error';
+					const requestId = header(res, 'x-dd-request-id') ?? null;
+
+					if (answeredBy === 'double-router' && res.statusCode === 502 && OUTCOME_CODES.has(code)) {
+						returnData.push({
+							json: {
+								status: 502,
+								outcome: header(res, 'x-dd-target-outcome') ?? 'unreached',
+								code,
+								requestId,
+								body: '',
+							},
+							pairedItem: { item: i },
+						});
+						continue;
+					}
+
+					const reason =
+						typeof errorBody.error === 'string' ? errorBody.error : `HTTP ${res.statusCode}`;
+					const retryAfter = header(res, 'retry-after');
+					let description = `Answered by ${answeredBy ?? 'a proxy (no X-DD-Answered-By header)'}. Request ID: ${requestId ?? 'n/a'}`;
+					if (res.statusCode === 401) {
+						description =
+							'The API key is missing, unknown or revoked. Check the DoubleCrawl API credential.';
+					} else if (res.statusCode === 402) {
+						description =
+							'No credits left or key cap reached. Top up at app.doublecrawl.com or wait for Retry-After.';
+					}
+					if (retryAfter) description += ` Retry-After: ${retryAfter}.`;
+					throw new NodeApiError(this.getNode(), errorBody, {
 						itemIndex: i,
 						httpCode: String(res.statusCode),
 						message: `DoubleCrawl ${res.statusCode} ${code}: ${reason}`,
-						description:
-							res.statusCode === 401
-								? 'The API key is missing, unknown or revoked. Check the DoubleCrawl API credential.'
-								: `Answered by ${answeredBy ?? 'a proxy (no X-DD-Answered-By header)'}. Request ID: ${header(res, 'x-dd-request-id') ?? 'n/a'}`,
+						description,
 					});
 				}
 
@@ -263,8 +287,11 @@ export class DoubleCrawl implements INodeType {
 
 				returnData.push({ json, pairedItem: { item: i } });
 			} catch (error) {
-				if (this.continueOnFail()) {
-					returnData.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+				if (this.continueOnFail() || isToolType(this.getNode().type)) {
+					const json: IDataObject = { error: (error as Error).message };
+					const hint = (error as NodeApiError).description;
+					if (hint) json.hint = hint;
+					returnData.push({ json, pairedItem: { item: i } });
 					continue;
 				}
 				throw error instanceof NodeApiError || error instanceof NodeOperationError

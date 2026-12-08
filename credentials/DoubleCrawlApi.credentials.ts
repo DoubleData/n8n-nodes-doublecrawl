@@ -11,7 +11,7 @@ export class DoubleCrawlApi implements ICredentialType {
 
 	displayName = 'DoubleCrawl API';
 
-	icon: Icon = { light: 'file:doublecrawl.svg', dark: 'file:doublecrawl.dark.svg' };
+	icon: Icon = 'file:doublecrawl.svg';
 
 	documentationUrl = 'https://doublecrawl.com/docs/';
 

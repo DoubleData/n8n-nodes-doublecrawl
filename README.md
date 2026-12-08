@@ -16,7 +16,7 @@ Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes
 
 ## Operations
 
-**Page → Fetch**: fetch a URL through the DoubleCrawl router.
+The node fetches a URL through the DoubleCrawl router.
 
 | Parameter | Description |
 |---|---|
@@ -42,7 +42,8 @@ Each input item produces one output item:
 - `status` is the **site's** HTTP status. A 403 or 404 from the site is returned as data, not as an error. Branch on `outcome`, not on `status`.
 - `truncated: true` is added when the body was cut to Max Body Length.
 - `headers` is added when Include Response Headers is on.
-- Errors from DoubleCrawl itself (for example `401 unauthorized`, `402 credits_exhausted`, `402 key_limit_reached`) stop the node with a clear message, or become `{ "error": "..." }` items when **On Error → Continue** is set.
+- When no route reached the site (router `502 target_unreached` or `invalid_target_answer`), the item is `{ "status": 502, "outcome": "unreached", "code": "...", "requestId": "...", "body": "" }`.
+- Errors from DoubleCrawl itself (for example `401 unauthorized`, `402 credits_exhausted`, `402 key_limit_reached`) stop the node with a clear message. They become `{ "error": "...", "hint": "..." }` items when **On Error → Continue** is set, and always when the node runs as an AI Agent tool, so the model can read them.
 
 The node waits up to 95 seconds per request, as DoubleCrawl recommends.
 
@@ -59,7 +60,7 @@ The key is sent as `Authorization: Bearer ddr_…`.
 ### Example: fetch a page
 
 1. Add a **Manual Trigger**.
-2. Add **DoubleCrawl → Fetch a page**, select your credential and set URL to `https://example.com/`.
+2. Add **DoubleCrawl**, select your credential and set URL to `https://example.com/`.
 3. Execute the workflow. Add an **If** node on `{{ $json.outcome }}` equals `delivered` to handle refusals.
 
 ### Example: call a JSON API
@@ -73,7 +74,7 @@ Set URL to the API endpoint, add header `Accept: application/json`, and parse th
 3. Click the ✨ button next to URL ("Let the model define this parameter"). The agent now fetches any URL it needs:
    > "What is the title of https://example.com/?"
 
-Keep **Max Body Length** at its default (or lower it) so pages fit into the model's context. Set the tool's **Settings → On Error** to **Continue** so the agent sees DoubleCrawl errors (for example `401 unauthorized`) as the tool result instead of an empty answer.
+Keep **Max Body Length** at its default (or lower it) so pages fit into the model's context.
 
 ## Compatibility
 
