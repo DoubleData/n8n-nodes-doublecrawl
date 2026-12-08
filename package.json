@@ -1,6 +1,6 @@
 {
   "name": "@doublecrawl/n8n-nodes-doublecrawl",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "n8n community node for DoubleCrawl: fetch web pages through the DoubleCrawl router, also usable as an AI Agent tool",
   "license": "MIT",
   "homepage": "https://github.com/DoubleData/n8n-nodes-doublecrawl#readme",
