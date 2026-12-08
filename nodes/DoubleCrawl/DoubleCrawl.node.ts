@@ -42,7 +42,7 @@ export class DoubleCrawl implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'DoubleCrawl',
 		name: 'doubleCrawl',
-		icon: 'file:doublecrawl.svg',
+		icon: { light: 'file:doublecrawl.svg', dark: 'file:doublecrawl.dark.svg' },
 		group: ['input'],
 		version: [1],
 		subtitle: '={{$parameter["url"]}}',
