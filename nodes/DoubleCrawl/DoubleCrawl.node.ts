@@ -256,7 +256,7 @@ export class DoubleCrawl implements INodeType {
 						type: 'string',
 						default: '',
 						description:
-							'Your own ID for tracing in Request logs. 1-128 letters, digits, ".", "_" or "-". Generated when empty. With several items, "." and the item index are appended.',
+							'Your own ID for tracing in Request logs. 1-128 letters, digits, ".", "_" or "-". Generated when empty. When several items share the same ID, "." and the item index are appended.',
 					},
 					{
 						displayName: 'Retry',
@@ -290,6 +290,10 @@ export class DoubleCrawl implements INodeType {
 
 	async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
 		const items = this.getInputData();
+		// A Request ID repeated across items gets `.<itemIndex>`; IDs that already differ are sent as given.
+		const givenIds = items.map(
+			(_, j) => (this.getNodeParameter('options', j, {}) as FetchOptions).requestId,
+		);
 
 		const fetchItem = async (i: number): Promise<INodeExecutionData> => {
 			try {
@@ -320,8 +324,9 @@ export class DoubleCrawl implements INodeType {
 						{ itemIndex: i },
 					);
 				}
-				// A fixed ID shared by several items gets `.<itemIndex>`, so each request stays traceable.
-				const suffix = options.requestId && items.length > 1 ? `.${i}` : '';
+				const repeated =
+					!!options.requestId && givenIds.filter((id) => id === options.requestId).length > 1;
+				const suffix = repeated ? `.${i}` : '';
 				const requestId = options.requestId
 					? options.requestId.slice(0, 128 - suffix.length) + suffix
 					: randomBytes(16).toString('hex');

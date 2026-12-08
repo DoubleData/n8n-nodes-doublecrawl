@@ -29,7 +29,7 @@ The node fetches a URL through the DoubleCrawl router.
 | Options → Include Response Headers | Adds the site's response headers to the output. |
 | Options → Parallel Requests | How many items are fetched at once, 1 to 50. Default `5`. Output order and item pairing always match the input. The first item's value sets it. |
 | Options → Retry | Retries once, after about 1 s (or the router's `X-DD-Retry-After-Ms`, up to 5 s), only when safe: the API could not be reached, or, for `GET`, the connection dropped or DoubleCrawl failed internally (`500`, or a 5xx from a proxy). The retry is a new request ID, `<id>.r1`, and shares the Timeout with the first attempt. `target_unreached` and `refused` are returned, not retried, except a `502 target_unreached` with `X-DD-Retry-After-Ms: 0`, which is re-sent once immediately. A rotated session is never re-sent. Default on. |
-| Options → Request ID | Your own ID, sent as `X-DD-Request-Id` and searchable in Request logs: 1 to 128 letters, digits, `.`, `_` or `-`. Generated when empty. With several items, `.<item index>` is appended. |
+| Options → Request ID | Your own ID, sent as `X-DD-Request-Id` and searchable in Request logs: 1 to 128 letters, digits, `.`, `_` or `-`. Generated when empty. When several items share the same ID, `.<item index>` is appended. |
 | Options → Follow Redirects | Default on. Turn it off to get a site's 3xx back as data (`redirect: "manual"`). |
 | Options → Timeout | Seconds to wait per request, retry included, 90 to 300. Default `95`. |
 

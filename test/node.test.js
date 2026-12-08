@@ -401,3 +401,10 @@ test('request id: a fixed ID with several items gets .<itemIndex>', async () => 
 	assert.deepEqual(c.calls.map((x) => x.req.headers['X-DD-Request-Id']).sort(), ['job.0', 'job.1']);
 	assert.equal('redirects' in out[0].json, false, 'a non-numeric X-DD-Redirects is left out');
 });
+
+test('request id: IDs that already differ per item are sent unchanged', async () => {
+	const items = ['a1', 'a2'].map((id) => ({ ...GET, options: { requestId: id } }));
+	const c = ctx(items, target(200, 'ok'));
+	await new DoubleCrawl().execute.call(c);
+	assert.deepEqual(c.calls.map((x) => x.req.headers['X-DD-Request-Id']).sort(), ['a1', 'a2']);
+});
