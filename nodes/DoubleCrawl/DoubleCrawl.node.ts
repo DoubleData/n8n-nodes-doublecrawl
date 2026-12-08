@@ -161,6 +161,7 @@ export class DoubleCrawl implements INodeType {
 				displayName: 'Method',
 				name: 'method',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'GET', value: 'GET' },
 					{ name: 'POST', value: 'POST' },
