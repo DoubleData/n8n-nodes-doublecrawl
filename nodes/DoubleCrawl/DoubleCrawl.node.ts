@@ -52,6 +52,17 @@ function header(res: FullResponse, name: string): string | undefined {
 
 // As the SDK: about 1 s with +-20% jitter before the one retry.
 const jitter = () => 1000 * (0.8 + Math.random() * 0.4);
+// As the SDK: a retry goes out only when it still gets the shortest useful timeout.
+const MIN_TIMEOUT_MS = 90_000;
+
+function routerCode(res: FullResponse): string | undefined {
+	try {
+		const parsed: unknown = JSON.parse(String(res.body));
+		return (parsed as { code?: unknown } | null)?.code as string | undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 // A failed call that may be sent again: never connected for any method (nothing reached DoubleCrawl),
 // or dropped / unanswered for GET and HEAD only. Our own timeout is never retried.
@@ -74,13 +85,18 @@ function errorRetryable(error: unknown, idempotent: boolean): boolean {
 	return false;
 }
 
-// The wait before retrying an answer, or null when it must not be retried now.
+// The wait before retrying an answer, or null when it must not be retried now. An answer under a
+// rotated session is never re-sent (it would go out with a new identity).
 function answerRetryDelay(res: FullResponse, idempotent: boolean): number | null {
+	if (header(res, 'x-dd-session-state') === 'rotated') return null;
 	const answeredBy = header(res, 'x-dd-answered-by');
 	const raw = header(res, 'x-dd-retry-after-ms');
 	const retryAfterMs = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : undefined;
 	const retryable =
-		(answeredBy === 'double-router' && res.statusCode === 502 && retryAfterMs === 0) ||
+		(answeredBy === 'double-router' &&
+			res.statusCode === 502 &&
+			retryAfterMs === 0 &&
+			routerCode(res) === 'target_unreached') ||
 		(idempotent &&
 			((answeredBy === 'double-router' && res.statusCode === 500) ||
 				(answeredBy === undefined && res.statusCode >= 500)));
@@ -240,7 +256,7 @@ export class DoubleCrawl implements INodeType {
 						type: 'string',
 						default: '',
 						description:
-							'Your own ID for tracing in Request logs. 1-128 letters, digits, ".", "_" or "-". Generated when empty.',
+							'Your own ID for tracing in Request logs. 1-128 letters, digits, ".", "_" or "-". Generated when empty. With several items, "." and the item index are appended.',
 					},
 					{
 						displayName: 'Retry',
@@ -304,11 +320,19 @@ export class DoubleCrawl implements INodeType {
 						{ itemIndex: i },
 					);
 				}
-				const requestId = options.requestId || randomBytes(16).toString('hex');
-				const timeoutS = Math.min(300, Math.max(90, options.timeout ?? 95));
+				// A fixed ID shared by several items gets `.<itemIndex>`, so each request stays traceable.
+				const suffix = options.requestId && items.length > 1 ? `.${i}` : '';
+				const requestId = options.requestId
+					? options.requestId.slice(0, 128 - suffix.length) + suffix
+					: randomBytes(16).toString('hex');
+				// One deadline for both attempts, as the SDK.
+				const deadline =
+					Date.now() + Math.min(300, Math.max(90, Number(options.timeout) || 95)) * 1000;
+				let sentId = requestId;
 
-				const send = async (id: string) =>
-					(await this.helpers.httpRequestWithAuthentication.call(this, 'doubleCrawlApi', {
+				const send = async (id: string) => {
+					sentId = id;
+					return (await this.helpers.httpRequestWithAuthentication.call(this, 'doubleCrawlApi', {
 						method: 'POST',
 						url: API_URL,
 						headers: {
@@ -321,8 +345,10 @@ export class DoubleCrawl implements INodeType {
 						json: false,
 						returnFullResponse: true,
 						ignoreHttpStatusErrors: true,
-						timeout: timeoutS * 1000,
+						timeout: Math.max(1, deadline - Date.now()),
 					} as IHttpRequestOptions)) as FullResponse;
+				};
+				const timeLeftFor = (delay: number) => deadline - Date.now() - delay >= MIN_TIMEOUT_MS;
 
 				// At most one retry, only where it is safe; it goes out on a fresh connection, which is how a
 				// dead API server behind the DNS name is skipped. `<id>.r1` marks it in Request logs.
@@ -334,15 +360,16 @@ export class DoubleCrawl implements INodeType {
 				try {
 					res = await send(requestId);
 				} catch (error) {
-					if (!retry || !errorRetryable(error, idempotent)) {
+					const wait = jitter();
+					if (!retry || !errorRetryable(error, idempotent) || !timeLeftFor(wait)) {
 						throw new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i });
 					}
-					await sleep(jitter());
+					await sleep(wait);
 					res = await send(retryId);
 					retried = true;
 				}
 				const delay = retry && !retried ? answerRetryDelay(res, idempotent) : null;
-				if (delay !== null) {
+				if (delay !== null && timeLeftFor(delay)) {
 					await sleep(delay);
 					res = await send(retryId);
 				}
@@ -362,7 +389,7 @@ export class DoubleCrawl implements INodeType {
 							? (parsed as JsonObject)
 							: { error: text.slice(0, 500) };
 					const code = typeof errorBody.code === 'string' ? errorBody.code : 'unknown_error';
-					const answerId = header(res, 'x-dd-request-id') ?? requestId;
+					const answerId = header(res, 'x-dd-request-id') ?? sentId;
 
 					if (answeredBy === 'double-router' && res.statusCode === 502 && OUTCOME_CODES.has(code)) {
 						return {
@@ -401,14 +428,14 @@ export class DoubleCrawl implements INodeType {
 				const json: IDataObject = {
 					status: res.statusCode,
 					outcome: header(res, 'x-dd-target-outcome') ?? null,
-					requestId: header(res, 'x-dd-request-id') ?? requestId,
+					requestId: header(res, 'x-dd-request-id') ?? sentId,
 					body: max > 0 ? text.slice(0, max) : text,
 				};
 				if (max > 0 && text.length > max) json.truncated = true;
 				const finalUrl = header(res, 'x-dd-final-url');
-				const redirects = header(res, 'x-dd-redirects');
+				const redirects = Number(header(res, 'x-dd-redirects') ?? NaN);
 				if (finalUrl !== undefined) json.finalUrl = finalUrl;
-				if (redirects !== undefined) json.redirects = Number(redirects);
+				if (Number.isFinite(redirects)) json.redirects = redirects;
 				if (options.includeHeaders) json.headers = res.headers as IDataObject;
 
 				return { json, pairedItem: { item: i } };
@@ -425,24 +452,29 @@ export class DoubleCrawl implements INodeType {
 			}
 		};
 
-		// Inline pool: up to N items in flight, results kept in input order. The first error that is not
-		// turned into data stops new items from starting and fails the node.
+		// Inline pool: up to N items in flight, results kept in input order. On the first error that is not
+		// turned into data no new item starts; the ones in flight settle, then that first error is thrown.
 		const first = this.getNodeParameter('options', 0, {}) as FetchOptions;
 		const size = Math.min(50, Math.max(1, Math.floor(Number(first.parallelRequests) || 5)));
 		const results: INodeExecutionData[] = new Array(items.length);
+		const failures: unknown[] = [];
 		let next = 0;
 		const worker = async () => {
-			while (next < items.length) {
+			while (next < items.length && !failures.length) {
 				const i = next++;
-				try {
-					results[i] = await fetchItem(i);
-				} finally {
-					// fetchItem threw: start no further items.
-					if (results[i] === undefined) next = items.length;
-				}
+				await fetchItem(i).then(
+					(out) => (results[i] = out),
+					(error: unknown) => failures.push(error),
+				);
 			}
 		};
 		await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+		if (failures.length) {
+			const error = failures[0];
+			throw error instanceof NodeApiError || error instanceof NodeOperationError
+				? error
+				: new NodeApiError(this.getNode(), error as JsonObject);
+		}
 		return [results];
 	}
 }
