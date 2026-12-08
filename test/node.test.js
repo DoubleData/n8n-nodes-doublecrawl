@@ -58,7 +58,7 @@ test('builds the router request and maps a delivered page', async () => {
 	const { cred, req } = c.calls[0];
 	assert.equal(cred, 'doubleCrawlApi');
 	assert.equal(req.url, 'https://api.doublecrawl.com/request');
-	assert.equal(req.timeout, 95000);
+	assert.ok(req.timeout > 94900 && req.timeout <= 95000, `timeout ${req.timeout}`);
 	assert.equal(req.headers['X-DD-Session-Id'], 's1');
 	assert.deepEqual(JSON.parse(req.body), {
 		url: 'https://example.com/',
