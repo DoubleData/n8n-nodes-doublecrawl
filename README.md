@@ -27,6 +27,11 @@ The node fetches a URL through the DoubleCrawl router.
 | Options → Session ID | Keeps one exit address and browser identity across requests that belong together (cart, login, pagination). |
 | Options → Max Body Length | Cuts the returned body to this many characters. Default `50000`; `0` means no limit. |
 | Options → Include Response Headers | Adds the site's response headers to the output. |
+| Options → Parallel Requests | How many items are fetched at once, 1 to 50. Default `5`. Output order and item pairing always match the input. The first item's value sets it. |
+| Options → Retry | Retries once, after about 1 s (or the router's `X-DD-Retry-After-Ms`, up to 5 s), only when safe: the API could not be reached, or, for `GET`, the connection dropped or DoubleCrawl failed internally (`500`, or a 5xx from a proxy). The retry is a new request ID, `<id>.r1`, and shares the Timeout with the first attempt. `target_unreached` and `refused` are returned, not retried, except a `502 target_unreached` with `X-DD-Retry-After-Ms: 0`, which is re-sent once immediately. A rotated session is never re-sent. Default on. |
+| Options → Request ID | Your own ID, sent as `X-DD-Request-Id` and searchable in Request logs: 1 to 128 letters, digits, `.`, `_` or `-`. Generated when empty. When several items share the same ID, `.<item index>` is appended. |
+| Options → Follow Redirects | Default on. Turn it off to get a site's 3xx back as data (`redirect: "manual"`). |
+| Options → Timeout | Seconds to wait per request, retry included, 90 to 300. Default `95`. |
 
 Each input item produces one output item:
 
@@ -42,10 +47,11 @@ Each input item produces one output item:
 - `status` is the **site's** HTTP status. A 403 or 404 from the site is returned as data, not as an error. Branch on `outcome`, not on `status`.
 - `truncated: true` is added when the body was cut to Max Body Length.
 - `headers` is added when Include Response Headers is on.
+- `finalUrl` and `redirects` (from `X-DD-Final-Url` and `X-DD-Redirects`) are added when DoubleCrawl sends them.
 - When no route reached the site (router `502 target_unreached` or `invalid_target_answer`), the item is `{ "status": 502, "outcome": "unreached", "code": "...", "requestId": "...", "body": "" }`.
 - Errors from DoubleCrawl itself (for example `401 unauthorized`, `402 credits_exhausted`, `402 key_limit_reached`) stop the node with a clear message. They become `{ "error": "...", "hint": "..." }` items when **On Error → Continue** is set, and always when the node runs as an AI Agent tool, so the model can read them.
 
-The node waits up to 95 seconds per request, as DoubleCrawl recommends.
+The node waits up to 95 seconds per request by default, as DoubleCrawl recommends (Options → Timeout).
 
 ## Credentials
 
