@@ -1,0 +1,18 @@
+{
+	"node": "@doublecrawl/n8n-nodes-doublecrawl.doubleCrawl",
+	"nodeVersion": "1.0",
+	"codexVersion": "1.0",
+	"categories": ["Development", "Data & Storage"],
+	"resources": {
+		"credentialDocumentation": [
+			{
+				"url": "https://github.com/DoubleData/n8n-nodes-doublecrawl?tab=readme-ov-file#credentials"
+			}
+		],
+		"primaryDocumentation": [
+			{
+				"url": "https://doublecrawl.com/docs/"
+			}
+		]
+	}
+}

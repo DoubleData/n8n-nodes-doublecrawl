@@ -1,0 +1,89 @@
+# @doublecrawl/n8n-nodes-doublecrawl
+
+This is an n8n community node. It lets you use [DoubleCrawl](https://doublecrawl.com) in your n8n workflows.
+
+DoubleCrawl fetches web pages for you: it picks the route, exit address and browser identity, retries for up to 85 seconds, and returns the site's own status, headers and body together with an outcome (`delivered`, `refused`, `unreached`, `absent`, `request_error`).
+
+The node also works as a tool for the n8n **AI Agent**.
+
+[n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/n8n-community-license/) workflow automation platform.
+
+[Installation](#installation) · [Operations](#operations) · [Credentials](#credentials) · [Usage](#usage) · [Compatibility](#compatibility) · [Resources](#resources)
+
+## Installation
+
+Follow the [installation guide](https://docs.n8n.io/integrations/community-nodes/installation/) in the n8n community nodes documentation and install `@doublecrawl/n8n-nodes-doublecrawl`.
+
+## Operations
+
+**Page → Fetch**: fetch a URL through the DoubleCrawl router.
+
+| Parameter | Description |
+|---|---|
+| URL | Absolute `http`/`https` URL to fetch. Required. |
+| Method | `GET` or `POST`. |
+| Options → Body | Request body for `POST`, as text. Set its `Content-Type` in Headers. |
+| Options → Headers | Request headers for the site, e.g. `Accept: application/json` for APIs, or `Cookie`. |
+| Options → Session ID | Keeps one exit address and browser identity across requests that belong together (cart, login, pagination). |
+| Options → Max Body Length | Cuts the returned body to this many characters. Default `50000`; `0` means no limit. |
+| Options → Include Response Headers | Adds the site's response headers to the output. |
+
+Each input item produces one output item:
+
+```json
+{
+  "status": 200,
+  "outcome": "delivered",
+  "requestId": "dde1b5b36b3074a1",
+  "body": "<!doctype html>..."
+}
+```
+
+- `status` is the **site's** HTTP status. A 403 or 404 from the site is returned as data, not as an error. Branch on `outcome`, not on `status`.
+- `truncated: true` is added when the body was cut to Max Body Length.
+- `headers` is added when Include Response Headers is on.
+- Errors from DoubleCrawl itself (for example `401 unauthorized`, `402 credits_exhausted`, `402 key_limit_reached`) stop the node with a clear message, or become `{ "error": "..." }` items when **On Error → Continue** is set.
+
+The node waits up to 95 seconds per request, as DoubleCrawl recommends.
+
+## Credentials
+
+1. Sign up at [doublecrawl.com](https://doublecrawl.com) and create an API key at [app.doublecrawl.com/keys](https://app.doublecrawl.com/keys). Keys start with `ddr_`.
+2. In n8n, create a **DoubleCrawl API** credential and paste the key.
+3. Click **Test**: n8n calls `GET https://api.doublecrawl.com/nodes`, which needs a valid key and costs no credits.
+
+The key is sent as `Authorization: Bearer ddr_…`.
+
+## Usage
+
+### Example: fetch a page
+
+1. Add a **Manual Trigger**.
+2. Add **DoubleCrawl → Fetch a page**, select your credential and set URL to `https://example.com/`.
+3. Execute the workflow. Add an **If** node on `{{ $json.outcome }}` equals `delivered` to handle refusals.
+
+### Example: call a JSON API
+
+Set URL to the API endpoint, add header `Accept: application/json`, and parse the result with `{{ JSON.parse($json.body) }}`.
+
+### Example: AI Agent tool
+
+1. Add an **AI Agent** with a chat model.
+2. Under **Tools**, add **DoubleCrawl Tool**.
+3. Click the ✨ button next to URL ("Let the model define this parameter"). The agent now fetches any URL it needs:
+   > "What is the title of https://example.com/?"
+
+Keep **Max Body Length** at its default (or lower it) so pages fit into the model's context. Set the tool's **Settings → On Error** to **Continue** so the agent sees DoubleCrawl errors (for example `401 unauthorized`) as the tool result instead of an empty answer.
+
+## Compatibility
+
+Tested with n8n 3.5.4 (Docker image `n8nio/n8n:latest`), including use as an AI Agent tool.
+
+## Resources
+
+- [n8n community nodes documentation](https://docs.n8n.io/integrations/#community-nodes)
+- [DoubleCrawl API documentation](https://doublecrawl.com/docs/)
+
+## License
+
+[MIT](LICENSE)
