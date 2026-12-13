@@ -408,3 +408,55 @@ test('request id: IDs that already differ per item are sent unchanged', async ()
 	await new DoubleCrawl().execute.call(c);
 	assert.deepEqual(c.calls.map((x) => x.req.headers['X-DD-Request-Id']).sort(), ['a1', 'a2']);
 });
+
+// --- 429 concurrency_limit_reached (too many requests at once) ---
+
+test('429 concurrency_limit_reached hint names requests at once and passes Retry-After', async () => {
+	const c = ctx({ ...GET, options: { retry: false } }, router(429, '{"code":"concurrency_limit_reached","error":"too many requests at once for this workspace: the limit is 2"}', { 'retry-after': '1' }), { continueOnFail: true });
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.match(out.json.error, /429 concurrency_limit_reached: too many requests at once for this workspace: the limit is 2/);
+	assert.match(out.json.hint, /requests at once.*Parallel Requests.*Retry-After: 1\./);
+});
+test('retry: 429 concurrency_limit_reached retried once, also for POST, honouring X-DD-Retry-After-Ms', async () => {
+	const c = ctx({ ...GET, method: 'POST', options: {} }, (_req, n) => n === 0 ? router(429, '{"code":"concurrency_limit_reached"}', { 'retry-after': '1', 'x-dd-retry-after-ms': '10' }) : target(200, 'ok'));
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 2);
+	assert.match(c.calls[1].req.headers['X-DD-Request-Id'], /\.r1$/);
+	assert.equal(out.json.body, 'ok');
+});
+test('retry: 429 waits Retry-After seconds when X-DD-Retry-After-Ms is absent', async () => {
+	const c = ctx(GET, (_req, n) => n === 0 ? router(429, '{"code":"concurrency_limit_reached"}', { 'retry-after': '1' }) : target(200, 'ok'));
+	const t0 = Date.now();
+	await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 2);
+	assert.ok(Date.now() - t0 >= 950);
+});
+test('retry: 429 without Retry-After is not retried', async () => {
+	const c = ctx(GET, router(429, '{"code":"concurrency_limit_reached"}'), { continueOnFail: true });
+	await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 1);
+});
+test('retry: 429 with Retry-After over 5 s is not retried', async () => {
+	const c = ctx(GET, router(429, '{"code":"concurrency_limit_reached"}', { 'retry-after': '10' }), { continueOnFail: true });
+	await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 1);
+});
+test('retry: 429 twice ends with the 429 error after one retry', async () => {
+	const c = ctx(GET, router(429, '{"code":"concurrency_limit_reached"}', { 'x-dd-retry-after-ms': '10' }), { continueOnFail: true });
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 2);
+	assert.match(out.json.error, /429 concurrency_limit_reached/);
+});
+test('target 429 is data, not retried', async () => {
+	const c = ctx(GET, target(429, 'slow down', { 'retry-after': '1' }));
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 1);
+	assert.equal(out.json.status, 429);
+	assert.equal(out.json.outcome, 'refused');
+});
+test('parallel: default is 2', async () => {
+	let inFlight = 0, peak = 0;
+	const c = ctx(Array.from({ length: 6 }, () => GET), async () => { peak = Math.max(peak, ++inFlight); await wait(5); inFlight--; return target(200, 'ok'); });
+	await new DoubleCrawl().execute.call(c);
+	assert.equal(peak, 2);
+});
