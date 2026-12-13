@@ -277,7 +277,7 @@ export class DoubleCrawl implements INodeType {
 						type: 'boolean',
 						default: true,
 						description:
-							'Whether to retry once, after about 1 s, when it is safe: the API was unreachable, or (for GET) the connection dropped or DoubleCrawl failed internally',
+							'Whether to retry once, after about 1 s, when it is safe: the API was unreachable, (for GET) the connection dropped or DoubleCrawl failed internally, or a 429 too many requests at once (after its Retry-After, up to 5 s)',
 					},
 					{
 						displayName: 'Session ID',
