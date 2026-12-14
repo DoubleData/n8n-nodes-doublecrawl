@@ -92,6 +92,18 @@ function answerRetryDelay(res: FullResponse, idempotent: boolean): number | null
 	const answeredBy = header(res, 'x-dd-answered-by');
 	const raw = header(res, 'x-dd-retry-after-ms');
 	const retryAfterMs = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : undefined;
+	// Too many requests at once: refused before any attempt, so safe to re-send for any method.
+	if (
+		answeredBy === 'double-router' &&
+		res.statusCode === 429 &&
+		routerCode(res) === 'concurrency_limit_reached'
+	) {
+		const seconds = header(res, 'retry-after');
+		const delay =
+			retryAfterMs ??
+			(seconds !== undefined && /^\d+$/.test(seconds) ? Number(seconds) * 1000 : null);
+		return delay !== null && delay <= 5000 ? delay : null;
+	}
 	const retryable =
 		(answeredBy === 'double-router' &&
 			res.statusCode === 502 &&
@@ -247,9 +259,9 @@ export class DoubleCrawl implements INodeType {
 						name: 'parallelRequests',
 						type: 'number',
 						typeOptions: { minValue: 1, maxValue: 50 },
-						default: 5,
+						default: 2,
 						description:
-							'How many items to fetch at once. Output order matches input order. The first item sets the value.',
+							"How many items to fetch at once. Keep it at or below your plan's requests at once (Free 2). Output order matches input order. The first item sets the value.",
 					},
 					{
 						displayName: 'Request ID',
@@ -265,7 +277,7 @@ export class DoubleCrawl implements INodeType {
 						type: 'boolean',
 						default: true,
 						description:
-							'Whether to retry once, after about 1 s, when it is safe: the API was unreachable, or (for GET) the connection dropped or DoubleCrawl failed internally',
+							'Whether to retry once, after about 1 s, when it is safe: the API was unreachable, (for GET) the connection dropped or DoubleCrawl failed internally, or a 429 too many requests at once (after its Retry-After, up to 5 s)',
 					},
 					{
 						displayName: 'Session ID',
@@ -420,6 +432,9 @@ export class DoubleCrawl implements INodeType {
 					} else if (res.statusCode === 402) {
 						description =
 							'No credits left or key cap reached. Top up at app.doublecrawl.com or wait for Retry-After.';
+					} else if (res.statusCode === 429 && code === 'concurrency_limit_reached') {
+						description =
+							'Too many requests at once for your plan or this key. Lower Options → Parallel Requests, or raise the limit at app.doublecrawl.com.';
 					}
 					if (retryAfter) description += ` Retry-After: ${retryAfter}.`;
 					throw new NodeApiError(this.getNode(), errorBody, {
@@ -461,7 +476,7 @@ export class DoubleCrawl implements INodeType {
 		// Inline pool: up to N items in flight, results kept in input order. On the first error that is not
 		// turned into data no new item starts; the ones in flight settle, then that first error is thrown.
 		const first = this.getNodeParameter('options', 0, {}) as FetchOptions;
-		const size = Math.min(50, Math.max(1, Math.floor(Number(first.parallelRequests) || 5)));
+		const size = Math.min(50, Math.max(1, Math.floor(Number(first.parallelRequests) || 2)));
 		const results: INodeExecutionData[] = new Array(items.length);
 		const failures: unknown[] = [];
 		let next = 0;
