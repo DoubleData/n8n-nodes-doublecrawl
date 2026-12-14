@@ -435,6 +435,9 @@ export class DoubleCrawl implements INodeType {
 					} else if (res.statusCode === 429 && code === 'concurrency_limit_reached') {
 						description =
 							'Too many requests at once for your plan or this key. Lower Options → Parallel Requests, or raise the limit at app.doublecrawl.com.';
+					} else if (res.statusCode === 403 && code === 'target_blocked') {
+						description =
+							'This domain is on the DoubleCrawl restricted list (government sites). It is not fetched and costs nothing; retrying returns the same answer.';
 					}
 					if (retryAfter) description += ` Retry-After: ${retryAfter}.`;
 					throw new NodeApiError(this.getNode(), errorBody, {
