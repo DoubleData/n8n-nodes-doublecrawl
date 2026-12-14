@@ -454,6 +454,29 @@ test('target 429 is data, not retried', async () => {
 	assert.equal(out.json.status, 429);
 	assert.equal(out.json.outcome, 'refused');
 });
+
+// --- 403 target_blocked (DoubleCrawl restricted list) ---
+
+test('403 target_blocked: restricted-list hint, not retried', async () => {
+	const c = ctx({ ...GET, options: {} }, router(403, '{"code":"target_blocked","error":"this domain is on the DoubleCrawl restricted list (government sites)"}'), { continueOnFail: true });
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 1);
+	assert.match(out.json.error, /403 target_blocked: this domain is on the DoubleCrawl restricted list/);
+	assert.match(out.json.hint, /restricted list \(government sites\).*costs nothing.*same answer/);
+});
+test('403 target_blocked: POST is not retried either', async () => {
+	const c = ctx({ ...GET, method: 'POST', options: {} }, router(403, '{"code":"target_blocked"}'), { continueOnFail: true });
+	await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 1);
+});
+test('target 403 is still data, not an error', async () => {
+	const c = ctx(GET, target(403, 'forbidden'));
+	const [[out]] = await new DoubleCrawl().execute.call(c);
+	assert.equal(c.calls.length, 1);
+	assert.equal(out.json.status, 403);
+	assert.equal(out.json.outcome, 'refused');
+	assert.equal(out.json.error, undefined);
+});
 test('parallel: default is 2', async () => {
 	let inFlight = 0, peak = 0;
 	const c = ctx(Array.from({ length: 6 }, () => GET), async () => { peak = Math.max(peak, ++inFlight); await wait(5); inFlight--; return target(200, 'ok'); });
