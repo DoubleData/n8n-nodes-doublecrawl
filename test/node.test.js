@@ -462,7 +462,7 @@ test('403 target_blocked: restricted-list hint, not retried', async () => {
 	const [[out]] = await new DoubleCrawl().execute.call(c);
 	assert.equal(c.calls.length, 1);
 	assert.match(out.json.error, /403 target_blocked: this domain is on the DoubleCrawl restricted list/);
-	assert.match(out.json.hint, /restricted list \(government sites\).*costs nothing.*same answer/);
+	assert.match(out.json.hint, /restricted list \(government sites\).*costs nothing.*redirected.*charged.*same answer/);
 });
 test('403 target_blocked: POST is not retried either', async () => {
 	const c = ctx({ ...GET, method: 'POST', options: {} }, router(403, '{"code":"target_blocked"}'), { continueOnFail: true });

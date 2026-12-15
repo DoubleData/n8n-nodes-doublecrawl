@@ -49,7 +49,7 @@ Each input item produces one output item:
 - `headers` is added when Include Response Headers is on.
 - `finalUrl` and `redirects` (from `X-DD-Final-Url` and `X-DD-Redirects`) are added when DoubleCrawl sends them.
 - When no route reached the site (router `502 target_unreached` or `invalid_target_answer`), the item is `{ "status": 502, "outcome": "unreached", "code": "...", "requestId": "...", "body": "" }`.
-- Errors from DoubleCrawl itself (for example `401 unauthorized`, `402 credits_exhausted`, `402 key_limit_reached`, `429 concurrency_limit_reached`, `403 target_blocked` for a domain on the DoubleCrawl restricted list (government sites; not billed, not retried)) stop the node with a clear message. They become `{ "error": "...", "hint": "..." }` items when **On Error → Continue** is set, and always when the node runs as an AI Agent tool, so the model can read them.
+- Errors from DoubleCrawl itself (for example `401 unauthorized`, `402 credits_exhausted`, `402 key_limit_reached`, `429 concurrency_limit_reached`, `403 target_blocked` for a domain on the DoubleCrawl restricted list (government sites; not retried, and not billed unless the URL redirected there: then the fetch is billed and its content withheld)) stop the node with a clear message. They become `{ "error": "...", "hint": "..." }` items when **On Error → Continue** is set, and always when the node runs as an AI Agent tool, so the model can read them.
 
 The node waits up to 95 seconds per request by default, as DoubleCrawl recommends (Options → Timeout).
 
