@@ -437,7 +437,7 @@ export class DoubleCrawl implements INodeType {
 							'Too many requests at once for your plan or this key. Lower Options → Parallel Requests, or raise the limit at app.doublecrawl.com.';
 					} else if (res.statusCode === 403 && code === 'target_blocked') {
 						description =
-							'This domain is on the DoubleCrawl restricted list (government sites). It is not fetched and costs nothing; retrying returns the same answer.';
+							'This domain is on the DoubleCrawl restricted list (government sites). A request to it is not fetched and costs nothing; a URL that redirected to it was fetched and is charged, but its content is withheld. Retrying returns the same answer.';
 					}
 					if (retryAfter) description += ` Retry-After: ${retryAfter}.`;
 					throw new NodeApiError(this.getNode(), errorBody, {
