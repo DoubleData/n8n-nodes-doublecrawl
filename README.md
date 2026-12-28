@@ -23,6 +23,8 @@ The node fetches a URL through the DoubleCrawl router.
 | URL | Absolute `http`/`https` URL to fetch. Required. |
 | Method | `GET` or `POST`. |
 | Options → Body | Request body for `POST`, as text. Set its `Content-Type` in Headers. |
+| Options → Format | `Raw` (default): the body as the site sent it. `Markdown`: an HTML page as Markdown, best for AI. Both cost the same. |
+| Options → Content | With Format `Markdown`: `Full Page` (default) or `Main Content`, without menus, header, footer and asides. |
 | Options → Headers | Request headers for the site, e.g. `Accept: application/json` for APIs, or `Cookie`. |
 | Options → Session ID | Keeps one exit address and browser identity across requests that belong together (cart, login, pagination). |
 | Options → Max Body Length | Cuts the returned body to this many characters. Default `50000`; `0` means no limit. |
@@ -46,6 +48,7 @@ Each input item produces one output item:
 
 - `status` is the **site's** HTTP status. A 403 or 404 from the site is returned as data, not as an error. Branch on `outcome`, not on `status`.
 - `truncated: true` is added when the body was cut to Max Body Length.
+- `format` is added when you asked for Markdown: `markdown`, or `raw` when the page could not be converted (JSON, a PDF, an image), with the cause in `formatReason`. Asking for Markdown never fails a request.
 - `headers` is added when Include Response Headers is on.
 - `finalUrl` and `redirects` (from `X-DD-Final-Url` and `X-DD-Redirects`) are added when DoubleCrawl sends them.
 - When no route reached the site (router `502 target_unreached` or `invalid_target_answer`), the item is `{ "status": 502, "outcome": "unreached", "code": "...", "requestId": "...", "body": "" }`.
@@ -80,7 +83,7 @@ Set URL to the API endpoint, add header `Accept: application/json`, and parse th
 3. Click the ✨ button next to URL ("Let the model define this parameter"). The agent now fetches any URL it needs:
    > "What is the title of https://example.com/?"
 
-Keep **Max Body Length** at its default (or lower it) so pages fit into the model's context.
+Set **Format** to `Markdown` and **Content** to `Main Content` so the model reads the text, not the HTML. Keep **Max Body Length** at its default (or lower it) so pages fit into the model's context.
 
 ## Compatibility
 

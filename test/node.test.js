@@ -69,6 +69,30 @@ test('builds the router request and maps a delivered page', async () => {
 	assert.deepEqual(out.json, { status: 200, outcome: 'delivered', requestId: 'req123', body: '<html>hi</html>' });
 });
 
+test('Markdown: asked for only when chosen, and the item says what the body is', async () => {
+	const run = async (options, headers) => {
+		const c = ctx({ ...GET, options }, target(200, 'x', headers));
+		const [[out]] = await new DoubleCrawl().execute.call(c);
+		return [JSON.parse(c.calls[0].req.body), out.json];
+	};
+	const plain = { url: 'https://example.com/', method: 'GET' };
+	let [sent, json] = await run({ format: 'markdown', content: 'main' }, { 'x-dd-format': 'markdown' });
+	assert.deepEqual(sent, { ...plain, format: 'markdown', content: 'main' });
+	assert.equal(json.format, 'markdown');
+	assert.equal('formatReason' in json, false);
+	[sent, json] = await run(
+		{ format: 'markdown' },
+		{ 'x-dd-format': 'raw', 'x-dd-format-reason': 'not_html' },
+	);
+	assert.deepEqual(sent, { ...plain, format: 'markdown' });
+	assert.equal(json.format, 'raw');
+	assert.equal(json.formatReason, 'not_html');
+	// `main` without Markdown would be a 400: it is not sent.
+	[sent, json] = await run({ content: 'main' });
+	assert.deepEqual(sent, plain);
+	assert.equal('format' in json, false);
+});
+
 test('target non-2xx is data, body capped at 50000 by default', async () => {
 	const c = ctx({ url: 'https://example.com/', method: 'GET', options: {} }, target(403, 'x'.repeat(60000)));
 	const [[out]] = await new DoubleCrawl().execute.call(c);
