@@ -36,6 +36,8 @@ interface FetchOptions {
 	retry?: boolean;
 	requestId?: string;
 	followRedirects?: boolean;
+	format?: 'raw' | 'markdown';
+	content?: 'full' | 'main';
 	timeout?: number;
 }
 
@@ -199,12 +201,43 @@ export class DoubleCrawl implements INodeType {
 							'Request body to send to the site with POST, as text. Set its Content-Type in Headers.',
 					},
 					{
+						displayName: 'Content',
+						name: 'content',
+						type: 'options',
+						options: [
+							{ name: 'Full Page', value: 'full' },
+							{
+								name: 'Main Content',
+								value: 'main',
+								description: 'Leaves out menus, header, footer and asides',
+							},
+						],
+						default: 'full',
+						description: 'How much of the page to return. Only used when Format is Markdown.',
+					},
+					{
 						displayName: 'Follow Redirects',
 						name: 'followRedirects',
 						type: 'boolean',
 						default: true,
 						description:
 							'Whether to follow redirects. When off, a 3xx from the site is returned as data.',
+					},
+					{
+						displayName: 'Format',
+						name: 'format',
+						type: 'options',
+						options: [
+							{
+								name: 'Markdown',
+								value: 'markdown',
+								description:
+									'An HTML page as Markdown, best for AI. Anything else comes back as the site sent it.',
+							},
+							{ name: 'Raw', value: 'raw', description: 'The body as the site sent it' },
+						],
+						default: 'raw',
+						description: 'What form the page comes back in. Both cost the same.',
 					},
 					{
 						displayName: 'Headers',
@@ -330,6 +363,11 @@ export class DoubleCrawl implements INodeType {
 				}
 
 				if (options.followRedirects === false) payload.redirect = 'manual';
+				const markdown = options.format === 'markdown';
+				if (markdown) {
+					payload.format = 'markdown';
+					if (options.content === 'main') payload.content = 'main';
+				}
 				if (options.requestId && !ID.test(options.requestId)) {
 					throw new NodeOperationError(
 						this.getNode(),
@@ -456,6 +494,12 @@ export class DoubleCrawl implements INodeType {
 					body: max > 0 ? text.slice(0, max) : text,
 				};
 				if (max > 0 && text.length > max) json.truncated = true;
+				if (markdown) {
+					// Asking for Markdown never fails: say what the body is, and why it was not converted.
+					json.format = header(res, 'x-dd-format') ?? 'raw';
+					const reason = header(res, 'x-dd-format-reason');
+					if (reason !== undefined) json.formatReason = reason;
+				}
 				const finalUrl = header(res, 'x-dd-final-url');
 				const redirects = Number(header(res, 'x-dd-redirects') ?? NaN);
 				if (finalUrl !== undefined) json.finalUrl = finalUrl;
