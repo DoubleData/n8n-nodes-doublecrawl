@@ -26,7 +26,7 @@ The node fetches a URL through the DoubleCrawl router.
 | Options → Format | `Raw` (default): the body as the site sent it. `Markdown`: an HTML page as Markdown, best for AI. Both cost the same. |
 | Options → Content | With Format `Markdown`: `Full Page` (default) or `Main Content`, without menus, header, footer and asides. |
 | Options → Headers | Request headers for the site, e.g. `Accept: application/json` for APIs, or `Cookie`. |
-| Options → Session ID | Keeps one exit address and browser identity across requests that belong together (cart, login, pagination). |
+| Options → Session ID | Keeps one exit address and browser identity across requests that belong together (cart, pagination). |
 | Options → Max Body Length | Cuts the returned body to this many characters. Default `50000`; `0` means no limit. |
 | Options → Include Response Headers | Adds the site's response headers to the output. |
 | Options → Parallel Requests | How many items are fetched at once, 1 to 50. Default `2`, the Free plan's limit; set it up to your plan's requests at once (Start 5, Growth 25, Business 50, Scale 100). Output order and item pairing always match the input. The first item's value sets it. |

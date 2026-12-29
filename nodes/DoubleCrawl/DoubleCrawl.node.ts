@@ -130,7 +130,7 @@ export class DoubleCrawl implements INodeType {
 		// The agent's tool description is built from the base node description at runtime
 		// (usableAsTool.replacements only reaches the nodes panel), so this text is written for the model.
 		description:
-			'Fetch a web page through DoubleCrawl and return its status, outcome and body. Use it when a plain fetch fails or is blocked.',
+			'Fetch a web page through DoubleCrawl and return its status, outcome and body. Use it to read a page at a known URL.',
 		defaults: {
 			name: 'DoubleCrawl',
 		},
@@ -318,7 +318,7 @@ export class DoubleCrawl implements INodeType {
 						type: 'string',
 						default: '',
 						description:
-							'Reuse one exit address and browser identity across requests that belong together (cart, login, pagination). 1-128 letters, digits, ".", "_" or "-".',
+							'Reuse one exit address and browser identity across requests that belong together (cart, pagination). 1-128 letters, digits, ".", "_" or "-".',
 					},
 					{
 						displayName: 'Timeout',
